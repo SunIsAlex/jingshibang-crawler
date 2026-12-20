@@ -1,11 +1,12 @@
 import type { Page, Response } from "playwright";
 import { logger, redactText } from "../utils/logger.js";
+import type { NetworkStats } from "../jingshibang/http.js";
 
-export interface NetworkStats { requests: number; failed: number; rateLimited: boolean }
-
+/** Counts browser traffic into the same stats object the HTTP client uses. */
 export class NetworkObserver {
-  readonly stats: NetworkStats = { requests: 0, failed: 0, rateLimited: false };
   private detachHandlers: Array<() => void> = [];
+
+  constructor(readonly stats: NetworkStats) {}
 
   attach(page: Page): void {
     const onRequest = () => { this.stats.requests += 1; };

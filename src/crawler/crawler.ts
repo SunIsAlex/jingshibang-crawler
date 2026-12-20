@@ -2,13 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { config } from "../config.js";
-import { createBrowserSession } from "../browser/session.js";
-import { NetworkObserver } from "../browser/network-observer.js";
 import { AppDatabase } from "../database/database.js";
 import { Repository } from "../database/repository.js";
-import { JingshibangClient, type CapturedPage, type SearchOptions } from "../jingshibang/client.js";
+import type { CapturedPage, SearchOptions } from "../jingshibang/client.js";
+import { emptyNetworkStats } from "../jingshibang/http.js";
 import { routes } from "../jingshibang/routes.js";
-import { RequestSafetyGuard } from "../jingshibang/security.js";
+import { openJingshibang, type JingshibangSession } from "../jingshibang/session.js";
 import type { ExtractedQuestion, PaperListItem } from "../parsing/schemas.js";
 import { analyzeRegion, type GreyRaster } from "../pdf/region-raster.js";
 import {
@@ -102,20 +101,19 @@ export class Crawler {
     const database = new AppDatabase(); database.migrate();
     const repository = new Repository(database.db); const checkpoint = new CheckpointStore(database.db);
     const runId = repository.startCrawlRun();
-    const guard = new RequestSafetyGuard(); const budget = new VisionBudgetGuard();
+    const budget = new VisionBudgetGuard();
     const vision = new VisionExtractor(new OpenAICompatibleVisionProvider(), new VisionCache(database.db), budget);
     const formulaVerifier = new FormulaVisionVerifier(vision);
     const segmenter = new PageSegmenter();
-    let browser: Awaited<ReturnType<typeof createBrowserSession>> | null = null;
-    const observer = new NetworkObserver();
+    let session: JingshibangSession | null = null;
+    const observer = { stats: emptyNetworkStats() };
     let interrupted = false; const onInterrupt = () => { interrupted = true; logger.warn("CHECKPOINT", { reason: "SIGINT" }); };
     process.once("SIGINT", onInterrupt);
     const summary = { scannedPapers: 0, newPapers: 0, existingPapers: 0, scannedQuestions: 0,
       newQuestions: 0, duplicates: 0, updated: 0, pageCacheHits: 0, pdfPapers: 0, textOnlyQuestions: 0 };
     try {
-      browser = await createBrowserSession();
-      observer.attach(browser.page);
-      const client = new JingshibangClient(browser.page, guard);
+      session = await openJingshibang({ stats: observer.stats });
+      const { client, guard } = session;
       let papers: PaperListItem[];
       if (options.paper) {
         guard.registerPaperId(options.paper);
@@ -262,7 +260,7 @@ export class Crawler {
         vision: budget.usage, downloads: 0, status: "FAILED" }, null, 2));
       throw error;
     } finally {
-      process.removeListener("SIGINT", onInterrupt); observer.detach(); if (browser) await browser.close(); database.close();
+      process.removeListener("SIGINT", onInterrupt); if (session) await session.close(); database.close();
     }
   }
 
@@ -428,9 +426,9 @@ export class Crawler {
 
   private printDryRun(options: CrawlOptions): void {
     console.log("========== Dry Run ==========");
-    console.log(`页面计划：${options.paper ? `正常详情 paperId=${options.paper}` : options.keyword ? `正常搜索 keyword=${options.keyword}` : "正常试卷列表"}`);
-    console.log(`预计列表请求：${options.paper ? 0 : 1}`); console.log(`预计每张试卷详情/预览：2 个核心请求（详情 + 预览）`);
-    console.log(`试卷原件：${config.PREVIEW_SOURCE === "canvas" ? "不保存（PREVIEW_SOURCE=canvas）" : "被动保存预览页面已加载的原始 PDF，不发额外请求"}`);
+    console.log(`请求计划：${options.paper ? `详情 paperId=${options.paper}` : options.keyword ? `搜索 keyword=${options.keyword}` : "试卷列表"}（直接 HTTPS，不启动浏览器）`);
+    console.log(`预计列表请求：${options.paper ? 0 : 1}`); console.log(`预计每张试卷详情/预览：2 个请求（/api/product/detail + /api/public/filepreview）`);
+    console.log(`试卷原件：${config.PREVIEW_SOURCE === "canvas" ? "不保存（PREVIEW_SOURCE=canvas，使用可选的 Playwright 截图）" : "直接获取正常预览所用的原始 PDF（与预览页相同的 filepreview 请求）"}`);
     console.log(`PDF 文字层：${config.PDF_TEXT_MODE === "off" ? "不使用" : config.PDF_TEXT_MODE === "hint" ? "作为 AI 转录参考" : "纯文字题直接解析，其余作为 AI 转录参考"}`);
     console.log("AI：仅对无法由 PDF 文字层忠实还原、且未命中 vision_cache 的 crop 调用；受运行预算限制");
     console.log("资料下载：否"); console.log("资料下载额度消耗：0");

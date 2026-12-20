@@ -3,11 +3,11 @@ import { config } from "../config.js";
 type Level = "debug" | "info" | "warn" | "error";
 
 const priorities: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
-const secretKeyPattern = /cookie|authorization|token|session|api[_-]?key|phone|mobile|openid/i;
+const secretKeyPattern = /cookie|authorization|token|session|api[_-]?key|phone|mobile|openid|\buid\b|user[_-]?id|wechat[_-]?flag/i;
 
 export function redactText(input: string): string {
   return input
-    .replace(/([?&](?:token|access_token|session|authorization)=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/([?&](?:token|access_token|session|authorization|wechat_flag)=)[^&\s]+/gi, "$1[REDACTED]")
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
     .replace(/sk-[A-Za-z0-9_-]{12,}/g, "[REDACTED_API_KEY]")
     .replace(/1[3-9]\d{9}/g, "[REDACTED_PHONE]");

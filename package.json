@@ -16,6 +16,13 @@
     "vision:probe": "tsx scripts/vision-probe.ts",
     "report": "tsx scripts/crawl-report.ts",
     "assets:refine": "tsx src/cli.ts refine-assets",
+    "build": "tsc",
+    "index:pdfs": "node dist/src/cli.js index-pdfs",
+    "index:stats": "node dist/src/cli.js index-stats",
+    "search:pages": "node dist/src/cli.js search-pages",
+    "render:pages": "node dist/src/cli.js render-pages",
+    "batch:pdf": "node dist/src/cli.js batch-pdf",
+    "test:index": "node --test dist/tests/search-index.node-test.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -29,9 +36,11 @@
     "commander": "^14.0.1",
     "dotenv": "^17.2.1",
     "pdfjs-dist": "^6.4.299",
-    "playwright": "^1.54.2",
     "sharp": "^0.35.3",
     "zod": "^4.0.17"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.54.2"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

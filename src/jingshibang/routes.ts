@@ -7,4 +7,5 @@ export const routes = {
     `${base}/home/#/paperDetail?id=${encodeURIComponent(paperId)}&title=${encodeURIComponent(title)}&from=${encodeURIComponent("试卷")}&video=0`,
   productsApi: `${base}/api/products`,
   productDetailApi: (paperId: string) => `${base}/api/product/detail/${encodeURIComponent(paperId)}`,
+  filePreviewApi: `${base}/api/public/filepreview`,
 } as const;

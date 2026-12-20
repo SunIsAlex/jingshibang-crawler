@@ -165,3 +165,63 @@ CREATE INDEX IF NOT EXISTS idx_papers_last_seen ON papers(last_seen_at);
 CREATE INDEX IF NOT EXISTS idx_questions_review ON questions(review_status, vision_confidence);
 CREATE INDEX IF NOT EXISTS idx_question_sources_paper ON question_sources(paper_id, question_no);
 CREATE INDEX IF NOT EXISTS idx_download_usage_date ON download_usage(date);
+
+CREATE TABLE IF NOT EXISTS paper_page_texts (
+  id INTEGER PRIMARY KEY,
+  paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+  page_no INTEGER NOT NULL,
+  pdf_sha256 TEXT NOT NULL,
+  raw_text TEXT NOT NULL,
+  search_text TEXT NOT NULL,
+  char_count INTEGER NOT NULL DEFAULT 0,
+  cjk_count INTEGER NOT NULL DEFAULT 0,
+  garbled_ratio REAL NOT NULL DEFAULT 0,
+  text_quality TEXT NOT NULL,
+  is_answer_page INTEGER NOT NULL DEFAULT 0,
+  question_numbers_json TEXT NOT NULL DEFAULT '[]',
+  source_tags_json TEXT NOT NULL DEFAULT '[]',
+  indexed_at TEXT NOT NULL,
+  UNIQUE(paper_id, page_no)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS paper_page_fts USING fts5(
+  title,
+  search_text,
+  source_tags,
+  tokenize='trigram'
+);
+
+CREATE TABLE IF NOT EXISTS paper_question_map (
+  paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+  question_no TEXT NOT NULL,
+  question_pages_json TEXT NOT NULL DEFAULT '[]',
+  answer_pages_json TEXT NOT NULL DEFAULT '[]',
+  source_label TEXT,
+  PRIMARY KEY (paper_id, question_no)
+);
+
+CREATE TABLE IF NOT EXISTS curated_questions (
+  id INTEGER PRIMARY KEY,
+  paper_remote_id TEXT NOT NULL,
+  question_no TEXT NOT NULL DEFAULT '',
+  source_label TEXT,
+  subject TEXT,
+  grade TEXT,
+  year INTEGER,
+  region TEXT,
+  question_pages_json TEXT NOT NULL DEFAULT '[]',
+  answer_pages_json TEXT NOT NULL DEFAULT '[]',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL,
+  stem_markdown TEXT NOT NULL,
+  notes_markdown TEXT,
+  verified_by TEXT NOT NULL DEFAULT 'vision',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(paper_remote_id, question_no)
+);
+
+CREATE INDEX IF NOT EXISTS idx_papers_meta ON papers(subject, grade, year, region);
+CREATE INDEX IF NOT EXISTS idx_page_texts_paper ON paper_page_texts(paper_id, is_answer_page);
+CREATE INDEX IF NOT EXISTS idx_page_texts_quality ON paper_page_texts(text_quality);
+CREATE INDEX IF NOT EXISTS idx_curated_meta ON curated_questions(subject, grade, year);

@@ -1,10 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.js";
-import { createBrowserSession } from "../browser/session.js";
-import { NetworkObserver } from "../browser/network-observer.js";
-import { JingshibangClient, type SearchOptions } from "../jingshibang/client.js";
-import { RequestSafetyGuard } from "../jingshibang/security.js";
+import type { SearchOptions } from "../jingshibang/client.js";
+import { emptyNetworkStats } from "../jingshibang/http.js";
+import { openJingshibang, type JingshibangSession } from "../jingshibang/session.js";
 import { ensureDir } from "../utils/files.js";
 import { logger } from "../utils/logger.js";
 import { StopCrawlError } from "./scheduler.js";
@@ -16,17 +15,16 @@ export function safeFileName(name: string): string {
 }
 
 /**
- * Save the original PDF of each paper by opening its normal preview page and keeping the PDF bytes
- * PDF.js already received. No AI is called, no extra request is sent and no download quota is used.
+ * Save the original preview PDF of each paper with two direct HTTPS requests (detail + filepreview),
+ * the same preview request the paperDetail page makes. No browser, no AI, no download quota.
  */
 export async function fetchOriginalPdfs(options: FetchPdfOptions): Promise<void> {
-  const guard = new RequestSafetyGuard();
-  const observer = new NetworkObserver();
-  const browser = await createBrowserSession();
+  const stats = emptyNetworkStats();
   const result = { saved: 0, failed: 0 };
+  let session: JingshibangSession | null = null;
   try {
-    observer.attach(browser.page);
-    const client = new JingshibangClient(browser.page, guard);
+    session = await openJingshibang({ stats });
+    const { client, guard } = session;
     let papers: Array<{ id: string; store_name: string }>;
     if (options.paper) { guard.registerPaperId(options.paper); papers = [{ id: options.paper, store_name: "" }]; }
     else papers = await client.discover(options);
@@ -45,9 +43,9 @@ export async function fetchOriginalPdfs(options: FetchPdfOptions): Promise<void>
       }
     }
   } finally {
-    observer.detach(); await browser.close();
+    if (session) await session.close();
     console.log("========== PDF Summary ==========");
-    console.log(`网络请求：${observer.stats.requests}  保存 PDF：${result.saved}  失败：${result.failed}`);
+    console.log(`网络请求：${stats.requests}  保存 PDF：${result.saved}  失败：${result.failed}`);
     console.log("AI 请求：0"); console.log("资料下载额度消耗：0");
   }
 }

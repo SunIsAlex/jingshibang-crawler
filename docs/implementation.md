@@ -3,9 +3,9 @@
 ## 处理链路
 
 ```text
-正常列表/搜索
-  -> 正常详情与 PDF.js 预览
-  -> 被动保存预览已加载的原始 PDF（失败时：Canvas 本地截图）
+正常列表/搜索 (/api/products)
+  -> 正常详情 (/api/product/detail/:id) 与预览 (/api/public/filepreview)
+  -> 直接保存预览原始 PDF（失败且安装了可选 Playwright 时：Canvas 本地截图）
   -> pdf.js 本地高分辨率渲染 + SHA-256；提取内嵌文字层
   -> 文字层按题号分题、截断答案（无可靠文字层时：PageSegmenter 本地分区）
   -> 纯文字题：直接由 PDF 文字生成；其余：VisionProvider 严格 JSON 转录（附 PDF 文字参考）
@@ -16,11 +16,13 @@
   -> Markdown / JSON
 ```
 
-网站当前样本没有题目 JSON 或正文 DOM，预览页面也没有渲染 PDF.js text layer，但页面确实下载了整份 PDF。因此实现优先使用这份 PDF 原件：它由正常预览请求获得，捕获过程只读取已到达浏览器的响应体，不发额外请求。实现没有猜测逐页图片 URL，也不会点击下载、资料篮、支付等入口。
+网站当前样本没有题目 JSON 或正文 DOM，预览页面也没有渲染 PDF.js text layer，但预览页直接通过 `/api/product/detail/:id` 和 `/api/public/filepreview` 获取整份 PDF。因此默认实现不再依赖 Playwright 渲染浏览器，而是直接以相同接口、节流调度与凭证请求原始 PDF（重定向一律拒绝，只允许白名单域名与路径）。可选的 Playwright Canvas 截图保留为按需动态加载的后备路径。
 
 ## 原始 PDF 与文字层
 
-- `src/pdf/pdf-capture.ts`：被动监听页面响应，识别 `%PDF-` 内容；支持 PDF.js 的 HTTP 206 分段加载，分段完整覆盖文件后才拼接。若 `filepreview` 返回的是包装 JSON，页面随后自行请求的 PDF 同样会被捕获；不是原始 PDF 时只记录日志并退回 Canvas。保存的来源 URL 会遮蔽 `token`、签名等临时凭据。
+- `src/auth/auth-state.ts`：纯 HTTP 微信扫码登录（`/api/getwxpic` + `/api/wechat/pcauth2`）与 `.local/auth-state.json` 校验/续期。
+- `src/jingshibang/http.ts` & `src/jingshibang/session.ts`：无浏览器 HTTP 客户端，统一经过 `RequestSafetyGuard` 与 `RequestScheduler`，拒绝重定向、识别包装在 HTTP 200 中的登录失效，并在 401/403/429 时立即停止。
+- `src/pdf/pdf-bytes.ts`：校验 `%PDF-` 文件头并遮蔽保存来源 URL 中的 `token`、签名等临时凭据。
 - `src/pdf/pdf-document.ts`：pdf.js（Node legacy build + `@napi-rs/canvas`）离线渲染页面、提取文字及其像素坐标；修复部分 PDF 把"页、长"等字映射到 CJK 部首区的问题。
 - `src/pdf/text-layout.ts`：文字行聚合、文字层可靠性判断、按严格连续题号分题、大题题型、跨页续题、"参考答案"标题与题号重新从 1 开始的答案区检测、题间【答案】【解析】截断、纯文字题解析与"可否跳过 AI"判定。
 - `src/pdf/region-raster.ts`：在渲染图上遮掉所有文字框，统计剩余墨迹（图形、分式线、表格线等），并把成块的剩余墨迹（连同点名等短标签）定位为题图。
@@ -31,7 +33,8 @@
 ## 核心模块
 
 - `src/pdf/`：原始 PDF 捕获、本地渲染、文字层分题与图形定位，见上文。
-- `src/jingshibang/client.ts`：通过真实 SPA 路由发现试卷、等待已观察 API 响应并缓存已渲染 Canvas。
+- `src/jingshibang/client.ts`：通过 `/api/products`、`/api/product/detail/:id`、`/api/public/filepreview` 直接发现试卷与拉取原始 PDF，仅在缺少 PDF 且配置可用时懒加载可选的 Playwright Canvas 兜底。
+- `src/browser/`（可选）：仅在 `npm run auth -- --browser` 或 `PREVIEW_SOURCE=canvas` / PDF 缺失兜底时动态导入 Playwright。
 - `src/jingshibang/security.ts`：站点 origin、已观察 API allowlist、下载/支付 denylist 和 paperId 来源守卫。
 - `src/vision/`：厂商无关 Provider、严格转录 Prompt、Zod、双阶段复核、局部公式复核、页面裁剪和 Vision Cache。
 - `src/database/`：SQLite schema、增量 paper hash、题目去重、来源、选项、图片资产、运行统计和 checkpoint。
